@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Cartelización</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+  /* ===== Conexión con tu Apps Script =====
+     Si alguna vez cambia el link /exec, reemplazalo acá. */
+  const API = 'https://script.google.com/macros/s/AKfycbyuGdkT6pGOZrRbU_O5gFOZCiH5Ng-pSG5MGflvSIDSrA269Nw-rjfrr-vP9cobX5-k0A/exec';
+
+  // Imita google.script.run usando fetch, sin cookies de Google
+  // (así no importa cuántas cuentas haya abiertas en el celular).
+  window.google = { script: { run: (() => {
+    const crear = () => {
+      const ctx = { ok: () => {}, err: e => alert(e.message) };
+      const manejar = p => p.then(r => r.json()).then(j => {
+        if (j.ok) ctx.ok(j.data); else ctx.err(new Error(j.error));
+      }).catch(() => ctx.err(new Error('Sin conexión con el servidor')));
+      const h = {
+        withSuccessHandler(f) { ctx.ok = f; return h; },
+        withFailureHandler(f) { ctx.err = f; return h; },
+        obtenerProductos() {
+          manejar(fetch(API + '?accion=productos', { credentials: 'omit' }));
+        },
+        generarCarteles(items) {
+          manejar(fetch(API, {
+            method: 'POST', credentials: 'omit',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ accion: 'generar', items: items })
+          }));
+        }
+      };
+      return h;
+    };
+    return new Proxy({}, { get: (t, k) => crear()[k] });
+  })() } };
+</script>
+  <meta charset="utf-8">
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body { font-family: Arial, sans-serif; margin: 0; padding: 14px; background: #f1f3f6; color: #111; }
+    h1 { font-size: 20px; margin: 0 0 12px; }
+    .card { background: #fff; border-radius: 14px; padding: 16px; margin-bottom: 12px;
+            box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .titulo { font-size: 13px; font-weight: bold; color: #555; text-transform: uppercase;
+              letter-spacing: .5px; margin: 0 0 8px; }
+    .sep { height: 16px; }
+    input[type=search] { width: 100%; padding: 14px; font-size: 18px; border: 2px solid #d5d8de;
+                         border-radius: 10px; outline: none; -webkit-appearance: none; }
+    input[type=search]:focus { border-color: #2563eb; }
+
+    /* Resultados del buscador */
+    #resultados { margin-top: 8px; max-height: 320px; overflow-y: auto; }
+    .res { padding: 12px; border-bottom: 1px solid #eee; cursor: pointer; font-size: 16px; }
+    .res:active { background: #eff6ff; }
+    .res b { display: block; }
+    .res small { color: #666; }
+    .sin-res { padding: 12px; color: #c00; font-weight: bold; }
+
+    /* Producto elegido */
+    #elegido { display: none; background: #ecfdf3; border: 2px solid #16a34a; border-radius: 12px;
+               padding: 12px 14px; margin-top: 10px; }
+    #elegido .nom { font-size: 18px; font-weight: bold; }
+    #elegido .cod { font-size: 15px; color: #067647; margin-top: 2px; }
+    #elegido button { float: right; background: none; border: 0; color: #c00; font-size: 15px;
+                      font-weight: bold; cursor: pointer; padding: 4px; }
+    .bloqueado { opacity: .4; pointer-events: none; }
+
+    /* Alerta */
+    #alerta { position: fixed; top: 12px; left: 12px; right: 12px; z-index: 10; display: none;
+              background: #dc2626; color: #fff; font-weight: bold; font-size: 18px; text-align: center;
+              padding: 16px; border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+    #alerta.ver { display: block; animation: sacudir .35s; }
+    @keyframes sacudir { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-8px)} 75%{transform:translateX(8px)} }
+
+    /* Fecha / En blanco */
+    .switch { display: flex; background: #eef0f3; border-radius: 12px; padding: 4px; }
+    .switch button { flex: 1; border: 0; background: transparent; padding: 12px; font-size: 16px;
+                     border-radius: 9px; color: #444; cursor: pointer; }
+    .switch button.on { background: #fff; color: #111; font-weight: bold; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+
+    .vto-preview { text-align: center; margin: 14px 0 10px; }
+    .vto-preview .etq { font-size: 13px; font-weight: bold; color: #555; letter-spacing: 1px; }
+    .vto-preview .fecha { font-size: 46px; font-weight: bold; letter-spacing: 1px; }
+    .vto-preview .fecha.vacia { color: #bbb; }
+    .paso { text-align: center; font-size: 14px; color: #555; margin-bottom: 10px; }
+    .grilla { display: grid; gap: 8px; }
+    .g2 { grid-template-columns: repeat(2, 1fr); }
+    .g4 { grid-template-columns: repeat(4, 1fr); }
+    .g7 { grid-template-columns: repeat(7, 1fr); gap: 6px; }
+    .chip { border: 2px solid #d5d8de; background: #fff; border-radius: 10px; padding: 13px 0;
+            font-size: 16px; font-weight: bold; color: #333; cursor: pointer; }
+    .g2 .chip { padding: 18px 0; font-size: 20px; }
+    .g7 .chip { padding: 10px 0; font-size: 15px; }
+    .chip.on { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .chip:disabled { opacity: .3; cursor: default; }
+    .volver { display: inline-block; border: 0; background: #eef0f3; color: #2563eb; font-size: 15px;
+              font-weight: bold; padding: 9px 16px; border-radius: 20px; cursor: pointer; margin: 0 4px 10px; }
+    .centro { text-align: center; }
+    .en-blanco { text-align: center; padding: 18px 0 8px; color: #666; }
+
+    .btn { width: 100%; padding: 15px; font-size: 17px; font-weight: bold; border: 0; border-radius: 12px;
+           margin-top: 12px; cursor: pointer; }
+    .btn-pdf { background: #16a34a; color: #fff; font-size: 19px; padding: 17px; }
+    .btn-sec { background: #eef0f3; color: #2563eb; }
+    .btn:disabled { opacity: .45; }
+
+    .item { display: flex; justify-content: space-between; align-items: center; padding: 11px 0;
+            border-bottom: 1px solid #eee; font-size: 15px; }
+    .item small { color: #555; }
+    .quitar { background: none; border: 0; color: #c00; font-size: 22px; padding: 4px 10px; cursor: pointer; }
+    #resultado { margin-top: 12px; }
+    .enlace { display: block; text-align: center; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div id="alerta"></div>
+  <h1>Cartelización</h1>
+
+  <!-- 1. Buscar producto -->
+  <div class="card">
+    <p class="titulo">Producto</p>
+    <input type="search" id="buscar" autocomplete="off" placeholder="Buscá por nombre o código">
+    <div id="resultados"></div>
+    <div id="elegido">
+      <button onclick="quitarElegido()">Cambiar</button>
+      <div class="nom" id="eNom"></div>
+      <div class="cod" id="eCod"></div>
+    </div>
+  </div>
+
+  <!-- 2. Vencimiento y generar -->
+  <div class="card bloqueado" id="zonaVto">
+    <p class="titulo">Vencimiento</p>
+    <div class="switch">
+      <button id="modoCon" class="on" onclick="setModo('con')">Fecha</button>
+      <button id="modoBlanco" onclick="setModo('blanco')">Dejar en blanco</button>
+    </div>
+
+    <div id="selectorFecha">
+      <div class="vto-preview">
+        <div class="etq">VTO</div>
+        <div class="fecha vacia" id="preview">__/__</div>
+      </div>
+      <div id="vistaAnio">
+        <div class="paso">Elegí el año</div>
+        <div class="grilla g2" id="anios"></div>
+      </div>
+      <div id="vistaMes" style="display:none">
+        <div class="centro"><button class="volver" onclick="ver('anio')" id="btnAnio"></button></div>
+        <div class="grilla g4" id="meses"></div>
+      </div>
+      <div id="vistaDia" style="display:none">
+        <div class="centro">
+          <button class="volver" onclick="ver('mes')" id="btnMes"></button>
+        </div>
+        <div class="paso">Día (opcional)</div>
+        <div class="grilla g7" id="dias"></div>
+        <div class="centro" style="margin-top:10px">
+          <button class="volver" onclick="sinDia()">Sin día (solo mes/año)</button>
+        </div>
+      </div>
+    </div>
+    <div class="en-blanco" id="avisoBlanco" style="display:none">
+      El cartel sale con el espacio del vencimiento vacío
+    </div>
+
+    <button class="btn btn-pdf" onclick="generar(true)">Generar PDF</button>
+    <button class="btn btn-sec" onclick="agregarALista()">+ Agregar a la lista y cargar otro</button>
+  </div>
+
+  <!-- 3. Lista (solo si se cargan varios) -->
+  <div class="card" id="zonaLista" style="display:none">
+    <p class="titulo">En la lista (<span id="total">0</span>)</p>
+    <div id="lista"></div>
+    <button class="btn btn-pdf" onclick="generar(false)">Generar PDF de la lista</button>
+  </div>
+  <div id="resultado"></div>
+
+<script>
+  const MESES = ['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'];
+  const hoy = new Date();
+  const ANIO_ACTUAL = hoy.getFullYear(), MES_ACTUAL = hoy.getMonth() + 1;
+
+  let productos = [];          // [{codigo, descripcion, clave}]
+  let porCodigo = {};
+  let elegido = null;
+  let items = [];
+  let modo = 'con', vista = 'anio';
+  let anio = ANIO_ACTUAL, mes = null, dia = null;
+
+  /* ---------- Base ---------- */
+  google.script.run.withSuccessHandler(lista => {
+    productos = lista.map(p => ({ ...p, clave: normalizar(p.codigo + ' ' + p.descripcion) }));
+    lista.forEach(p => porCodigo[p.codigo] = p);
+    if (!lista.length) alerta('La hoja Productos está vacía');
+  }).withFailureHandler(e => alerta('Error leyendo la base: ' + e.message)).obtenerProductos();
+
+  function normalizar(s) {
+    return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  }
+
+  /* ---------- Buscador ---------- */
+  const inp = document.getElementById('buscar');
+  inp.addEventListener('input', buscar);
+  inp.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const q = inp.value.trim();
+    if (porCodigo[q]) return elegir(porCodigo[q]);            // código exacto
+    const r = filtrar(q);
+    if (r.length === 1) elegir(r[0]);
+    else if (!r.length) alerta('Código no encontrado');
+  });
+
+  function filtrar(q) {
+    const palabras = normalizar(q).split(/\s+/).filter(Boolean);
+    if (!palabras.length) return [];
+    return productos.filter(p => palabras.every(w => p.clave.includes(w)));
+  }
+
+  function buscar() {
+    const cont = document.getElementById('resultados');
+    const q = inp.value.trim();
+    cont.innerHTML = '';
+    if (!q) return;
+    const r = filtrar(q);
+    if (!r.length) { cont.innerHTML = '<div class="sin-res">Código no encontrado</div>'; return; }
+    r.slice(0, 30).forEach(p => {
+      const d = document.createElement('div');
+      d.className = 'res';
+      d.innerHTML = '<b></b><small></small>';
+      d.querySelector('b').textContent = p.descripcion;
+      d.querySelector('small').textContent = 'Cód. ' + p.codigo;
+      d.onclick = () => elegir(p);
+      cont.appendChild(d);
+    });
+  }
+
+  function elegir(p) {
+    elegido = p;
+    document.getElementById('resultados').innerHTML = '';
+    inp.value = ''; inp.style.display = 'none';
+    document.getElementById('eNom').textContent = p.descripcion;
+    document.getElementById('eCod').textContent = 'Cód. ' + p.codigo;
+    document.getElementById('elegido').style.display = 'block';
+    document.getElementById('zonaVto').classList.remove('bloqueado');
+    inp.blur();
+  }
+
+  function quitarElegido() {
+    elegido = null;
+    document.getElementById('elegido').style.display = 'none';
+    inp.style.display = 'block';
+    document.getElementById('zonaVto').classList.add('bloqueado');
+    inp.focus();
+  }
+
+  /* ---------- Vencimiento ---------- */
+  function setModo(m) {
+    modo = m;
+    document.getElementById('modoCon').classList.toggle('on', m === 'con');
+    document.getElementById('modoBlanco').classList.toggle('on', m === 'blanco');
+    document.getElementById('selectorFecha').style.display = m === 'con' ? 'block' : 'none';
+    document.getElementById('avisoBlanco').style.display = m === 'blanco' ? 'block' : 'none';
+  }
+
+  function ver(v) { vista = v; pintarSelector(); }
+  function sinDia() { dia = null; pintarSelector(); }
+  function dos(n) { return String(n).padStart(2, '0'); }
+  function esPasado(a, m) { return a === ANIO_ACTUAL && m < MES_ACTUAL; }
+
+  function chip(texto, on, onclick, disabled) {
+    const b = document.createElement('button');
+    b.className = 'chip' + (on ? ' on' : ''); b.textContent = texto;
+    b.disabled = !!disabled; b.onclick = onclick;
+    return b;
+  }
+
+  function pintarSelector() {
+    const cA = document.getElementById('anios'); cA.innerHTML = '';
+    for (let a = ANIO_ACTUAL; a < ANIO_ACTUAL + 4; a++)
+      cA.appendChild(chip(a, false, () => {
+        anio = a; if (mes && esPasado(anio, mes)) { mes = null; dia = null; }
+        ver('mes');
+      }));
+
+    const cM = document.getElementById('meses'); cM.innerHTML = '';
+    MESES.forEach((nom, i) => cM.appendChild(chip(nom, i + 1 === mes, () => {
+      mes = i + 1; dia = null; ver('dia');
+    }, esPasado(anio, i + 1))));
+
+    const cD = document.getElementById('dias'); cD.innerHTML = '';
+    if (mes) {
+      const diasMes = new Date(anio, mes, 0).getDate();
+      for (let d = 1; d <= diasMes; d++)
+        cD.appendChild(chip(d, d === dia, () => { dia = d; pintarSelector(); }));
+    }
+
+    document.getElementById('vistaAnio').style.display = vista === 'anio' ? 'block' : 'none';
+    document.getElementById('vistaMes').style.display  = vista === 'mes'  ? 'block' : 'none';
+    document.getElementById('vistaDia').style.display  = vista === 'dia'  ? 'block' : 'none';
+    document.getElementById('btnAnio').textContent = '‹ ' + anio + ' · cambiar año';
+    document.getElementById('btnMes').textContent  = '‹ ' + (mes ? MESES[mes - 1] : '') + ' ' + anio + ' · cambiar mes';
+
+    const pv = document.getElementById('preview');
+    pv.textContent = mes ? (dia ? dos(dia) + '/' : '') + dos(mes) + '/' + String(anio).slice(-2) : '__/__';
+    pv.className = 'fecha' + (mes ? '' : ' vacia');
+  }
+
+  function vencimientoActual() {
+    if (modo === 'blanco') return '';
+    if (!mes) return null;
+    return anio + '-' + dos(mes) + (dia ? '-' + dos(dia) : '');
+  }
+
+  /* ---------- Lista ---------- */
+  function tomarActual() {
+    if (!elegido) { alerta('Buscá y elegí un producto'); return null; }
+    const v = vencimientoActual();
+    if (v === null) { alerta('Elegí la fecha o "Dejar en blanco"'); return null; }
+    return { codigo: elegido.codigo, descripcion: elegido.descripcion, vencimiento: v };
+  }
+
+  function limpiarActual() {
+    quitarElegido();
+    mes = null; dia = null; vista = 'anio'; pintarSelector();
+  }
+
+  function agregarALista() {
+    const it = tomarActual(); if (!it) return;
+    items.push(it); limpiarActual(); pintarLista();
+  }
+
+  function pintarLista() {
+    document.getElementById('zonaLista').style.display = items.length ? 'block' : 'none';
+    document.getElementById('total').textContent = items.length;
+    const cont = document.getElementById('lista'); cont.innerHTML = '';
+    items.forEach((it, i) => {
+      const div = document.createElement('div');
+      div.className = 'item';
+      div.innerHTML = '<div><b></b><br><small></small></div><button class="quitar">✕</button>';
+      div.querySelector('b').textContent = it.descripcion;
+      div.querySelector('small').textContent = 'Cód. ' + it.codigo + ' · Vto. ' + textoVto(it.vencimiento);
+      div.querySelector('button').onclick = () => { items.splice(i, 1); pintarLista(); };
+      cont.appendChild(div);
+    });
+  }
+
+  function textoVto(v) {
+    if (!v) return 'en blanco';
+    const p = v.split('-');
+    return (p[2] ? p[2] + '/' : '') + p[1] + '/' + p[0].slice(-2);
+  }
+
+  /* ---------- PDF ---------- */
+  // incluirActual=true: genera el producto elegido (más lo que haya en la lista)
+  function generar(incluirActual) {
+    let todos = items.slice();
+    if (incluirActual) {
+      if (elegido || !items.length) {
+        const it = tomarActual(); if (!it) return;
+        todos.push(it);
+      }
+    }
+    if (!todos.length) return alerta('No hay productos para generar');
+
+    const res = document.getElementById('resultado');
+    res.innerHTML = '<div class="card">Generando PDF…</div>';
+    document.querySelectorAll('.btn').forEach(b => b.disabled = true);
+    google.script.run
+      .withSuccessHandler(r => {
+        res.innerHTML = '';
+        const c = document.createElement('div'); c.className = 'card';
+        const t = document.createElement('p'); t.className = 'titulo'; t.textContent = r.nombre;
+        const a1 = document.createElement('a');
+        a1.href = r.descarga; a1.target = '_blank'; a1.className = 'btn btn-pdf enlace';
+        a1.textContent = '⬇ Descargar PDF';
+        const a2 = document.createElement('a');
+        a2.href = r.url; a2.target = '_blank'; a2.className = 'btn btn-sec enlace';
+        a2.textContent = '📄 Ver en Drive';
+        c.append(t, a1, a2); res.appendChild(c);
+        items = []; pintarLista(); limpiarActual();
+        document.querySelectorAll('.btn').forEach(b => b.disabled = false);
+      })
+      .withFailureHandler(err => {
+        res.innerHTML = '';
+        alerta(err.message);
+        document.querySelectorAll('.btn').forEach(b => b.disabled = false);
+      })
+      .generarCarteles(todos.map(it => ({ codigo: it.codigo, vencimiento: it.vencimiento })));
+  }
+
+  /* ---------- Alerta ---------- */
+  let timerAlerta;
+  function alerta(txt) {
+    const a = document.getElementById('alerta');
+    a.textContent = '⚠ ' + txt;
+    a.classList.remove('ver'); void a.offsetWidth; a.classList.add('ver');
+    if (navigator.vibrate) navigator.vibrate(200);
+    clearTimeout(timerAlerta);
+    timerAlerta = setTimeout(() => a.classList.remove('ver'), 3000);
+  }
+
+  pintarSelector();
+</script>
+</body>
+</html>
